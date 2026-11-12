@@ -326,6 +326,19 @@ await adminController.copyGamingCommissions(
 );
 assert.equal(oldDateReport.totalRecords, 0);
 
+const migratedBuyerPhone = `+1${buyer.phone}`;
+const [phoneMigration] = await connection.execute(
+    'UPDATE users SET phone = ? WHERE phone = ?',
+    [migratedBuyerPhone, buyer.phone]
+);
+assert.equal(phoneMigration.affectedRows, 1);
+const migratedPhoneSummary = await invoke(userController.fixedDepositSummary, {
+    cookies: { auth: buyer.token },
+});
+assert.equal(migratedPhoneSummary.status, true);
+assert.equal(migratedPhoneSummary.data.history.length, 3, 'Legacy-format Staking records disappeared after a phone-format change');
+assert.equal(migratedPhoneSummary.data.lockedAmount, 3000, 'Locked Staking principal is wrong after a phone-format change');
+
 console.log('30-day and 90-day Copy Gaming referral verification passed.');
 console.log('Registered 21 isolated test members and verified Levels 1-20 for both plans.');
-console.log('Verified wallets, both histories, My Team, admin report, no Level 21, and duplicate protection.');
+console.log('Verified wallets, both histories, phone-format compatibility, My Team, admin report, no Level 21, and duplicate protection.');

@@ -21,6 +21,25 @@ let withdrawalTimeUsesDate = false;
 
 const formatMoney = (value) => Number(Number(value || 0).toFixed(2));
 
+const getPhoneFilter = (phone, column = 'phone') => {
+    const fullPhone = String(phone || '').trim();
+    const digitsOnly = fullPhone.replace(/\D/g, '');
+    const lastTenDigits = digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly;
+    const clauses = [`${column} = ?`];
+    const params = [fullPhone];
+
+    if (digitsOnly && digitsOnly !== fullPhone) {
+        clauses.push(`${column} = ?`);
+        params.push(digitsOnly);
+    }
+    if (lastTenDigits && lastTenDigits !== fullPhone && lastTenDigits !== digitsOnly) {
+        clauses.push(`${column} = ?`, `CAST(${column} AS CHAR) LIKE ?`);
+        params.push(lastTenDigits, `%${lastTenDigits}`);
+    }
+
+    return { clause: `(${clauses.join(' OR ')})`, params };
+}
+
 const getLocalDateKey = (date = new Date()) => {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -50,22 +69,25 @@ const ensureWithdrawalSchema = async () => {
 }
 
 const getRemainingUsageAmount = async (db, phone) => {
+    const rechargePhoneFilter = getPhoneFilter(phone);
     const [rechargeRows] = await db.query(
-        'SELECT COALESCE(SUM(CASE WHEN money > 0 THEN money ELSE 0 END), 0) AS total FROM recharge WHERE phone = ? AND status = 1',
-        [phone]
+        `SELECT COALESCE(SUM(CASE WHEN money > 0 THEN money ELSE 0 END), 0) AS total FROM recharge WHERE ${rechargePhoneFilter.clause} AND status = 1`,
+        rechargePhoneFilter.params
     );
     const betTables = ['minutes_1', 'result_5d', 'result_k3'];
     let totalBet = 0;
     for (const tableName of betTables) {
+        const betPhoneFilter = getPhoneFilter(phone);
         const [rows] = await db.query(
-            `SELECT COALESCE(SUM(CASE WHEN money > 0 THEN money ELSE 0 END), 0) AS total FROM ${tableName} WHERE phone = ?`,
-            [phone]
+            `SELECT COALESCE(SUM(CASE WHEN money > 0 THEN money ELSE 0 END), 0) AS total FROM ${tableName} WHERE ${betPhoneFilter.clause}`,
+            betPhoneFilter.params
         );
         totalBet += Number(rows?.[0]?.total || 0);
     }
+    const copyGamingPhoneFilter = getPhoneFilter(phone);
     const [copyGamingRows] = await db.query(
-        'SELECT COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS total FROM fixed_deposits WHERE phone = ?',
-        [phone]
+        `SELECT COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS total FROM fixed_deposits WHERE ${copyGamingPhoneFilter.clause}`,
+        copyGamingPhoneFilter.params
     );
 
     return calculateRemainingUsageAmount({
@@ -273,9 +295,10 @@ const getUserByAuth = async (auth) => {
 
 const getFixedDepositRows = async (phone) => {
     await ensureFixedDepositsTable();
+    const phoneFilter = getPhoneFilter(phone);
     const [rows] = await connection.query(
-        'SELECT * FROM fixed_deposits WHERE phone = ? ORDER BY created_at DESC, id DESC',
-        [phone]
+        `SELECT * FROM fixed_deposits WHERE ${phoneFilter.clause} ORDER BY created_at DESC, id DESC`,
+        phoneFilter.params
     );
     return rows || [];
 }
@@ -804,9 +827,10 @@ const withdrawFixedDeposit = async (req, res) => {
         const transaction = await getTransactionClient();
         try {
             await transaction.begin();
+            const phoneFilter = getPhoneFilter(user.phone);
             const [rows] = await transaction.db.query(
-                'SELECT * FROM fixed_deposits WHERE id = ? AND phone = ? LIMIT 1 FOR UPDATE',
-                [depositId, user.phone]
+                `SELECT * FROM fixed_deposits WHERE id = ? AND ${phoneFilter.clause} LIMIT 1 FOR UPDATE`,
+                [depositId, ...phoneFilter.params]
             );
 
             if (!rows || rows.length === 0) {
@@ -847,7 +871,7 @@ const withdrawFixedDeposit = async (req, res) => {
             const now = Date.now();
             const [withdrawResult] = await transaction.db.execute(
                 'UPDATE fixed_deposits SET status = ?, withdrawn_time = ?, total_interest = ?, maturity_amount = ?, maturity_time = ? WHERE id = ? AND phone = ? AND status != ?',
-                ['withdrawn', now, totalInterest, payoutAmount, maturityTime, depositId, user.phone, 'withdrawn']
+                ['withdrawn', now, totalInterest, payoutAmount, maturityTime, depositId, fixedDeposit.phone, 'withdrawn']
             );
             if (!withdrawResult.affectedRows) {
                 await transaction.rollback();
@@ -1402,11 +1426,12 @@ const listPromotionHistory = async (req, res) => {
         const userInfo = users[0];
         await ensureUserReferralCode(userInfo, auth);
         await ensureCopyGamingReferralSchema();
+        const referralPhoneFilter = getPhoneFilter(userInfo.phone, 'to_phone');
         const [[copyGamingHistory], [legacyHistory]] = await Promise.all([
             connection.query(
                 `SELECT transaction_id, from_phone, from_code, level_no, percentage, package_amount, income_amount, status, created_at
-                FROM referral_level_income WHERE to_phone = ? ORDER BY id DESC LIMIT 100`,
-                [userInfo.phone]
+                FROM referral_level_income WHERE ${referralPhoneFilter.clause} ORDER BY id DESC LIMIT 100`,
+                referralPhoneFilter.params
             ),
             connection.query(
                 'SELECT `f1`, `invite`, `code`, `phone`, `time` FROM roses WHERE `invite` = ? ORDER BY id DESC LIMIT 100',

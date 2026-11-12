@@ -230,12 +230,22 @@ const createMockConnection = () => {
 
   const selectFixedDeposits = (sql, params = []) => {
     let rows = fixedDeposits;
-    if (/where\s+id\s*=\s*\?\s+and\s+phone\s*=\s*\?/i.test(sql)) {
+    if (/where\s+id\s*=\s*\?\s+and\s+\(phone\s*=\s*\?/i.test(sql)) {
+      const [id, ...phoneParams] = params;
+      rows = fixedDeposits.filter((row) => (
+        Number(row.id) === Number(id) && phoneParams.some((phone) => phoneMatches(row.phone, phone))
+      ));
+    } else if (/where\s+id\s*=\s*\?\s+and\s+phone\s*=\s*\?/i.test(sql)) {
       const [id, phone] = params;
-      rows = fixedDeposits.filter((row) => Number(row.id) === Number(id) && phoneMatches(row.phone, phone));
+      rows = fixedDeposits.filter((row) => Number(row.id) === Number(id) && String(row.phone) === String(phone));
+    } else if (/where\s+\(phone\s*=\s*\?/i.test(sql)) {
+      rows = fixedDeposits.filter((row) => params.some((phone) => phoneMatches(row.phone, phone)));
     } else if (/where\s+phone\s*=\s*\?/i.test(sql)) {
       const [phone] = params;
-      rows = fixedDeposits.filter((row) => phoneMatches(row.phone, phone));
+      rows = fixedDeposits.filter((row) => String(row.phone) === String(phone));
+    }
+    if (/sum\s*\(\s*case\s+when\s+amount/i.test(sql) && /as\s+total/i.test(sql)) {
+      return [{ total: rows.reduce((sum, row) => sum + Math.max(0, Number(row.amount || 0)), 0) }];
     }
     return rows.map((row) => pickFields(row, sql));
   };
