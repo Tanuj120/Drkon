@@ -100,9 +100,20 @@
             margin: 0 0 8px;
         }
 
+        .summary-label {
+            margin-bottom: 4px;
+            font-size: 13px;
+            font-weight: 700;
+            opacity: 0.9;
+        }
+
         .summary-subtitle {
             font-size: 14px;
             opacity: 0.95;
+        }
+
+        .summary-subtitle + .summary-subtitle {
+            margin-top: 5px;
         }
 
         .metrics {
@@ -474,7 +485,9 @@
                     <div style="font-size:18px;">&#9632;</div>
                     <div class="summary-badge">Financial security</div>
                 </div>
-                <div class="summary-amount" id="fdLockedAmount">₹0.00</div>
+                <div class="summary-label">Available wallet balance</div>
+                <div class="summary-amount" id="fdAvailableBalance">₹0.00</div>
+                <div class="summary-subtitle">Locked in Staking <strong id="fdLockedPrincipal">₹0.00</strong></div>
                 <div class="summary-subtitle">24-hour estimated revenue <strong id="fdDailyRevenue">₹0.00</strong></div>
             </div>
 
@@ -649,7 +662,7 @@
             $('#fdHistory').html(html);
         }
 
-        function renderSummary(summary) {
+        function renderSummary(summary, walletBalance) {
             latestFixedDepositSummary = summary;
             const activeDeposits = (summary && summary.active) || [];
             const weightedPlan = activeDeposits.length ? activeDeposits[0] : { dailyRate: 1.11 };
@@ -657,7 +670,8 @@
             const accumulatedRevenue = activeDeposits.reduce((total, item) => total + Number(item.totalInterest || 0), 0);
             const dailyRevenue = activeDeposits.reduce((total, item) => total + ((Number(item.amount || 0) * Number(item.dailyRate || 0)) / 100), 0);
 
-            $('#fdLockedAmount').text(formatMoney(summary ? summary.lockedAmount : 0));
+            $('#fdAvailableBalance').text(formatMoney(walletBalance));
+            $('#fdLockedPrincipal').text(formatMoney(summary ? summary.lockedAmount : 0));
             $('#fdDailyRevenue').text(formatMoney(dailyRevenue));
             $('#fdGeneratedRevenue').text(formatMoney(generatedRevenue));
             $('#fdAccumulatedRevenue').text(formatMoney(accumulatedRevenue));
@@ -689,7 +703,7 @@
                         projectedInterest: 0,
                         projectedMaturityAmount: 0,
                         withdrawableAmount: 0
-                    });
+                    }, response.data ? response.data.money_user : 0);
                 },
                 error: function () {
                     notify('Wallet data is not responding properly.');

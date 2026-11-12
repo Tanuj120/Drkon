@@ -99,7 +99,10 @@ try {
     const walletPage = await walletPageResponse.text();
     assert.match(walletPage, /plan-card\.plan-30/);
     assert.match(walletPage, /Enter amount in multiples of 100/);
-    assert.match(walletPage, /fdLockedAmount'\)\.text\(formatMoney\(summary \? summary\.lockedAmount : 0\)\)/);
+    assert.match(walletPage, /Available wallet balance/);
+    assert.match(walletPage, /Locked in Staking/);
+    assert.match(walletPage, /fdAvailableBalance'\)\.text\(formatMoney\(walletBalance\)\)/);
+    assert.match(walletPage, /fdLockedPrincipal'\)\.text\(formatMoney\(summary \? summary\.lockedAmount : 0\)\)/);
 
     const promotionPageResponse = await fetch(`${baseUrl}/promotion`, {
         headers: { cookie: `auth=${login.value}` },
