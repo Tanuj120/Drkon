@@ -189,37 +189,28 @@ const updateDynamicRowByPhone = async (tableName, phone, values) => {
 
 const findUserByPhoneAndPassword = async (phone, passwordHash) => {
     const [exactRows] = await connection.query(
-        'SELECT * FROM users WHERE phone = ? AND password = ? ',
-        [phone, passwordHash]
+        'SELECT * FROM users WHERE phone = ?',
+        [phone]
     );
 
+    // Once an exact phone exists, never let a suffix match redirect login to another account.
     if (exactRows.length > 0) {
-        return exactRows;
+        return exactRows.filter((user) => user.password === passwordHash);
     }
 
+    // Legacy records may contain only the national number. Permit that lookup only
+    // when the suffix identifies a single account in the entire users table.
     const lastTenDigits = getLastTenDigits(phone);
-    if (!lastTenDigits || lastTenDigits === phone) {
-        const [suffixRows] = await connection.query(
-            'SELECT * FROM users WHERE phone LIKE ? AND password = ? ORDER BY id DESC LIMIT 2 ',
-            [`%${lastTenDigits}`, passwordHash]
-        );
-
-        return suffixRows;
-    }
-
-    const [fallbackRows] = await connection.query(
-        'SELECT * FROM users WHERE phone = ? AND password = ? ',
-        [lastTenDigits, passwordHash]
-    );
-
-    if (fallbackRows.length > 0) {
-        return fallbackRows;
-    }
+    if (!lastTenDigits) return [];
 
     const [suffixRows] = await connection.query(
-        'SELECT * FROM users WHERE phone LIKE ? AND password = ? ORDER BY id DESC LIMIT 2 ',
-        [`%${lastTenDigits}`, passwordHash]
+        'SELECT * FROM users WHERE phone LIKE ? ORDER BY id DESC LIMIT 2 ',
+        [`%${lastTenDigits}`]
     );
+
+    if (suffixRows.length !== 1 || suffixRows[0].password !== passwordHash) {
+        return [];
+    }
 
     return suffixRows;
 }

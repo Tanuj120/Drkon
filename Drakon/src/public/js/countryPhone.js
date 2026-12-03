@@ -342,6 +342,19 @@
     const phoneDigits = String(phoneInput || "").replace(/\D/g, "");
 
     if (!phoneDigits) return "";
+
+    // Respect a full international number typed or pasted into the field, even if
+    // the country selector still shows its default country.
+    if (phoneDigits.length > 10) {
+      const explicitCountry = countries
+        .map(function (entry) { return entry[0].replace(/\D/g, ""); })
+        .sort(function (first, second) { return second.length - first.length; })
+        .find(function (dialCode) {
+          return phoneDigits.startsWith(dialCode) && phoneDigits.length - dialCode.length >= 6;
+        });
+      if (explicitCountry) return phoneDigits;
+    }
+
     if (phoneDigits.startsWith(countryDigits)) return phoneDigits;
 
     return countryDigits + phoneDigits.replace(/^0+/, "");
